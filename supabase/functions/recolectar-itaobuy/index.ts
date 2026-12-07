@@ -12,7 +12,23 @@ const LIMITE_BASE_MB = 450; // el plan gratis de Supabase llega a 500 MB
 const LIMITE_PRODUCTOS = 5000; // tope acordado el 7 dic 2026: ~5.000 productos caben con fotos en los 10 GB gratis de R2
 const LIMITE_MS = 110_000; // las funciones de Supabase cortan a los 150 s
 const REF_USFANS = "CUPON"; // el código que dice en los vídeos
-const USFANS_PLATAFORMA: Record<string, number> = { "1688": 1, weidian: 3 }; // Taobao/Tmall usan un ID cifrado: pendiente
+const USFANS_PLATAFORMA: Record<string, number> = { "1688": 1, weidian: 3 }; // Taobao/Tmall: ID cifrado (ver enlaceUsfans)
+
+// Enlace de compra en USFans con el código de Sugargod. Taobao/Tmall usan un ID cifrado que da
+// el propio USFans al pegar el enlace (/api/goods/short-link/parser, el mismo que usa su buscador).
+async function enlaceUsfans(plataforma: string, id: string): Promise<string | null> {
+  const n = USFANS_PLATAFORMA[plataforma];
+  if (n) return `https://usfans.com/product/${n}/${id}?ref=${REF_USFANS}`;
+  if (plataforma !== "taobao" && plataforma !== "tmall") return null;
+  try {
+    const r = await fetch("https://usfans.com/api/goods/short-link/parser", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: `https://item.taobao.com/item.htm?id=${id}` }),
+    });
+    const d = (await r.json())?.data;
+    return d?.channelType === 2 && d?.itemNo ? `https://usfans.com/product/2/${d.itemNo}?ref=${REF_USFANS}` : null;
+  } catch { return null; }
+}
 
 type Item = {
   productId: string; sourceType: string; cnyPrice: number | null; euroPrice: number | null;
@@ -44,10 +60,9 @@ async function guardar(it: Item, codigo: string): Promise<{ nuevo: boolean; foto
     productoId = existe.id;
     await supa.from("productos").update({ veces_visto: existe.veces_visto + 1, ultima_vez: ahora }).eq("id", productoId);
   } else {
-    const n = USFANS_PLATAFORMA[plataforma];
     const { data, error } = await supa.from("productos").insert({
       plataforma, id_original: id, enlace,
-      enlace_usfans: n ? `https://usfans.com/product/${n}/${id}?ref=${REF_USFANS}` : null,
+      enlace_usfans: await enlaceUsfans(plataforma, id),
       nombre_original: it.productName, precio_cny: it.cnyPrice, precio_eur: it.euroPrice, peso_g: it.weight,
       extra: { url_itaobuy: it.productUrl },
     }).select("id").single();
