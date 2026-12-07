@@ -63,6 +63,28 @@ def subir(ruta, destino):
     return f"{e['R2_PUBLIC_URL'].rstrip('/')}/{urllib.parse.quote(destino)}"
 
 
+def borrar(destino):
+    """Borra un archivo del bucket (irreversible). Devuelve el código HTTP (204 = borrado)."""
+    e = entorno()
+    host = f"{e['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"
+    camino = "/" + urllib.parse.quote(f"{e['R2_BUCKET']}/{destino}")
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    amz, dia = ahora.strftime("%Y%m%dT%H%M%SZ"), ahora.strftime("%Y%m%d")
+    vacio = hashlib.sha256(b"").hexdigest()
+    cabeceras = f"host:{host}\nx-amz-content-sha256:{vacio}\nx-amz-date:{amz}\n"
+    firmadas = "host;x-amz-content-sha256;x-amz-date"
+    peticion = f"DELETE\n{camino}\n\n{cabeceras}\n{firmadas}\n{vacio}"
+    ambito = f"{dia}/auto/s3/aws4_request"
+    texto = f"AWS4-HMAC-SHA256\n{amz}\n{ambito}\n{hashlib.sha256(peticion.encode()).hexdigest()}"
+    k = firma(firma(firma(firma(("AWS4" + e["R2_SECRET_ACCESS_KEY"]).encode(), dia), "auto"), "s3"), "aws4_request")
+    autor = (f"AWS4-HMAC-SHA256 Credential={e['R2_ACCESS_KEY_ID']}/{ambito}, SignedHeaders={firmadas}, "
+             f"Signature={hmac.new(k, texto.encode(), hashlib.sha256).hexdigest()}")
+    req = urllib.request.Request(f"https://{host}{camino}", method="DELETE", headers={
+        "x-amz-content-sha256": vacio, "x-amz-date": amz, "Authorization": autor})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.status
+
+
 def uso():
     """Devuelve {prefijo: bytes} de todo el bucket (lo que cuenta para los 10 GB gratis de R2)."""
     import re
