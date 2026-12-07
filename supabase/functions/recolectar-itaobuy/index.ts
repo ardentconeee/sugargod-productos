@@ -8,6 +8,7 @@ const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_
 // Usamos uno propio para no quitar productos a los escenarios de Make (sugargod y WCK7UUPF).
 const CODIGOS_POR_DEFECTO = ["sugargod-app"];
 const MAX_FOTOS = 4; // decidido el 7 dic 2026: 4 fotos QC por producto
+const LIMITE_BASE_MB = 450; // el plan gratis de Supabase llega a 500 MB
 const LIMITE_MS = 110_000; // las funciones de Supabase cortan a los 150 s
 const REF_USFANS = "VWL4MX";
 const USFANS_PLATAFORMA: Record<string, number> = { weidian: 3 }; // resto pendiente de confirmar
@@ -100,6 +101,12 @@ Deno.serve(async (req) => {
   const cuerpo = await req.json().catch(() => ({}));
   const codigos: string[] = cuerpo.codigos || CODIGOS_POR_DEFECTO;
   const maxLlamadas: number = cuerpo.max_llamadas || 1000;
+  // Freno: Sugargod no quiere pagar Supabase (500 MB gratis). Se para a los 450 MB y queda apuntado.
+  const { data: mb } = await supa.rpc("tamano_base_mb");
+  if (Number(mb) >= LIMITE_BASE_MB) {
+    await supa.from("recolecciones").insert({ codigo: "freno", error: `FRENO: la base ocupa ${mb} MB (límite ${LIMITE_BASE_MB} MB)` });
+    return new Response(JSON.stringify({ freno: true, mb }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
   const token = await secreto("itaobuy_token");
   const resultados = [];
   for (const c of codigos) resultados.push(await vaciarCola(c, token, maxLlamadas));

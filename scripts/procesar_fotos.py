@@ -52,6 +52,17 @@ def main():
     args = sys.argv[1:]
     maximo = int(args[args.index("--max") + 1]) if "--max" in args else 2000
     hilos = int(args[args.index("--hilos") + 1]) if "--hilos" in args else 8
+    # Freno: Sugargod no quiere pagar R2. El bucket entero (fotos + vídeos de Metricool) debe quedar
+    # por debajo de los 10 GB gratis. Si se acerca, no sube nada y avisa (GitHub manda un correo al fallar).
+    from r2 import uso
+    ocupado = sum(uso().values()) / 1e9
+    limite = float(os.environ.get("LIMITE_R2_GB", "9.0"))
+    if ocupado >= limite:
+        sys.exit(f"FRENO R2: el bucket ocupa {ocupado:.2f} GB (límite {limite} GB de 10 GB gratis). "
+                 "No se sube nada hasta que Sugargod decida.")
+    margen = int((limite - ocupado) * 1e9 / 420_000)  # ~420 KB por foto (grande + miniatura)
+    maximo = min(maximo, margen)
+    print(f"R2 ocupa {ocupado:.2f} GB; caben unas {margen} fotos más antes del límite.", flush=True)
     inicio = time.time()
     hechas = fallos = 0
     while hechas + fallos < maximo:

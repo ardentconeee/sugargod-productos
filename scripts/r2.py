@@ -63,7 +63,48 @@ def subir(ruta, destino):
     return f"{e['R2_PUBLIC_URL'].rstrip('/')}/{urllib.parse.quote(destino)}"
 
 
+def uso():
+    """Devuelve {prefijo: bytes} de todo el bucket (lo que cuenta para los 10 GB gratis de R2)."""
+    import re
+    e = entorno()
+    host = f"{e['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"
+    total, token = {}, None
+    while True:
+        params = {"list-type": "2", "max-keys": "1000"}
+        if token:
+            params["continuation-token"] = token
+        consulta = "&".join(f"{urllib.parse.quote(k, safe='')}={urllib.parse.quote(v, safe='')}" for k, v in sorted(params.items()))
+        camino = "/" + urllib.parse.quote(e["R2_BUCKET"])
+        ahora = datetime.datetime.now(datetime.timezone.utc)
+        amz, dia = ahora.strftime("%Y%m%dT%H%M%SZ"), ahora.strftime("%Y%m%d")
+        vacio = hashlib.sha256(b"").hexdigest()
+        cabeceras = f"host:{host}\nx-amz-content-sha256:{vacio}\nx-amz-date:{amz}\n"
+        firmadas = "host;x-amz-content-sha256;x-amz-date"
+        peticion = f"GET\n{camino}\n{consulta}\n{cabeceras}\n{firmadas}\n{vacio}"
+        ambito = f"{dia}/auto/s3/aws4_request"
+        texto = f"AWS4-HMAC-SHA256\n{amz}\n{ambito}\n{hashlib.sha256(peticion.encode()).hexdigest()}"
+        k = firma(firma(firma(firma(("AWS4" + e["R2_SECRET_ACCESS_KEY"]).encode(), dia), "auto"), "s3"), "aws4_request")
+        autor = (f"AWS4-HMAC-SHA256 Credential={e['R2_ACCESS_KEY_ID']}/{ambito}, SignedHeaders={firmadas}, "
+                 f"Signature={hmac.new(k, texto.encode(), hashlib.sha256).hexdigest()}")
+        req = urllib.request.Request(f"https://{host}{camino}?{consulta}", headers={
+            "x-amz-content-sha256": vacio, "x-amz-date": amz, "Authorization": autor})
+        xml = urllib.request.urlopen(req, timeout=120).read().decode()
+        for clave, tam in re.findall(r"<Key>(.*?)</Key>.*?<Size>(\d+)</Size>", xml, re.S):
+            prefijo = clave.split("/")[0] if "/" in clave else "(raíz)"
+            total[prefijo] = total.get(prefijo, 0) + int(tam)
+        m = re.search(r"<NextContinuationToken>(.*?)</NextContinuationToken>", xml)
+        if "<IsTruncated>true</IsTruncated>" not in xml or not m:
+            return total
+        token = m.group(1)
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--uso"]:
+        u = uso()
+        for p, b in sorted(u.items(), key=lambda x: -x[1]):
+            print(f"{p:<30} {b / 1e9:.2f} GB")
+        print(f"{'TOTAL':<30} {sum(u.values()) / 1e9:.2f} GB de 10 GB gratis")
+        sys.exit()
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     print(subir(sys.argv[1], sys.argv[2]))
