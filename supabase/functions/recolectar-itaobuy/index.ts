@@ -11,8 +11,8 @@ const MAX_FOTOS = 4; // decidido el 7 dic 2026: 4 fotos QC por producto
 const LIMITE_BASE_MB = 450; // el plan gratis de Supabase llega a 500 MB
 const LIMITE_PRODUCTOS = 5000; // tope acordado el 7 dic 2026: ~5.000 productos caben con fotos en los 10 GB gratis de R2
 const LIMITE_MS = 110_000; // las funciones de Supabase cortan a los 150 s
-const REF_USFANS = "VWL4MX";
-const USFANS_PLATAFORMA: Record<string, number> = { weidian: 3 }; // resto pendiente de confirmar
+const REF_USFANS = "CUPON"; // el código que dice en los vídeos
+const USFANS_PLATAFORMA: Record<string, number> = { "1688": 1, weidian: 3 }; // Taobao/Tmall usan un ID cifrado: pendiente
 
 type Item = {
   productId: string; sourceType: string; cnyPrice: number | null; euroPrice: number | null;

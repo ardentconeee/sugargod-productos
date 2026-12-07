@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <title>Sugar Finds</title>
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header id="barra">
+    <button class="pestana activa" data-vista="feed">Para ti</button>
+    <button class="pestana" data-vista="guardados">Guardados</button>
+    <button id="btn-perfil" aria-label="Mis datos">👤</button>
+  </header>
+
+  <main id="feed" aria-label="Productos"></main>
+
+  <section id="guardados" hidden>
+    <div id="rejilla"></div>
+  </section>
+
+  <div id="perfil" class="hoja" hidden>
+    <h2>Lo que la app sabe de ti</h2>
+    <div id="stats"></div>
+    <button id="cerrar-perfil">Cerrar</button>
+  </div>
+
+  <div id="aviso" hidden></div>
+
+  <template id="tpl-tarjeta">
+    <article class="tarjeta">
+      <div class="carrusel">
+        <div class="panel principal">
+          <img class="fondo" alt="">
+          <img class="foto" alt="">
+          <div class="pista">QC →</div>
+          <div class="corazon-grande">❤</div>
+        </div>
+        <div class="panel qc">
+          <h3>Fotos QC reales</h3>
+          <div class="lista-qc"></div>
+        </div>
+      </div>
+      <aside class="acciones">
+        <button class="accion like" aria-label="Me gusta"><span class="ico">♡</span><span class="txt">Like</span></button>
+        <button class="accion guardar" aria-label="Guardar"><span class="ico">🔖</span><span class="txt">Guardar</span></button>
+        <button class="accion compartir" aria-label="Compartir"><span class="ico">↗</span><span class="txt">Compartir</span></button>
+        <button class="accion ver-qc" aria-label="Ver QC"><span class="ico">🔍</span><span class="txt">QC</span></button>
+      </aside>
+      <footer class="info">
+        <div class="plataforma"></div>
+        <h2 class="titulo"></h2>
+        <div class="fila-compra">
+          <span class="precio"></span>
+          <button class="comprar">Comprar en USFans</button>
+        </div>
+      </footer>
+    </article>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>

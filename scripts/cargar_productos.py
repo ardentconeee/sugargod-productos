@@ -26,9 +26,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from r2 import subir  # noqa: E402
 
 FFMPEG = os.environ.get("FFMPEG") or os.path.expanduser("~/.local/bin/ffmpeg")  # en GitHub: /usr/bin/ffmpeg
-REF_USFANS = "VWL4MX"
+REF_USFANS = "CUPON"
 # USFans: /product/<n>/<id>. Comprobado solo el 3 (Weidian); el resto se rellena cuando lo confirmemos.
-USFANS_PLATAFORMA = {"weidian": 3}
+USFANS_PLATAFORMA = {"1688": 1, "weidian": 3}  # Taobao/Tmall usan un ID cifrado: pendiente
 
 
 def entorno():
