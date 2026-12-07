@@ -1,0 +1,107 @@
+// Recolector de Itaobuy: vacía las colas de productos nuevos y los guarda en la base.
+// Lo lanza el reloj programado de Supabase (pg_cron) cada hora con la cabecera x-cron-secret.
+// Las fotos se guardan como "pendientes" (url_grande vacía); otro proceso las comprime y sube a R2.
+import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+
+const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+// Cada código tiene su propia cola, que empieza desde el principio del listado de Itaobuy.
+// Usamos uno propio para no quitar productos a los escenarios de Make (sugargod y WCK7UUPF).
+const CODIGOS_POR_DEFECTO = ["sugargod-app"];
+const MAX_FOTOS = 4; // decidido el 7 dic 2026: 4 fotos QC por producto
+const LIMITE_MS = 110_000; // las funciones de Supabase cortan a los 150 s
+const REF_USFANS = "VWL4MX";
+const USFANS_PLATAFORMA: Record<string, number> = { weidian: 3 }; // resto pendiente de confirmar
+
+type Item = {
+  productId: string; sourceType: string; cnyPrice: number | null; euroPrice: number | null;
+  productName: string; productUrl: string; imgList?: string[]; weight: number | null;
+};
+
+async function secreto(nombre: string): Promise<string> {
+  const { data, error } = await supa.rpc("leer_secreto", { nombre });
+  if (error || !data) throw new Error(`No se pudo leer el secreto ${nombre}`);
+  return data as string;
+}
+
+function normalizar(it: Item): [string, string, string] {
+  const id = String(it.productId), url = it.productUrl || "";
+  if (it.sourceType === "wd" || url.includes("weidian.com")) return ["weidian", id, `https://weidian.com/item.html?itemID=${id}`];
+  if (it.sourceType === "alibaba" || url.includes("1688.com")) return ["1688", id, `https://detail.1688.com/offer/${id}.html`];
+  if (url.includes("tmall.com")) return ["tmall", id, `https://detail.tmall.com/item.htm?id=${id}`];
+  if (it.sourceType === "taobao" || url.includes("taobao.com")) return ["taobao", id, `https://item.taobao.com/item.htm?id=${id}`];
+  return ["otra", id, url.replace(/[&?](spider_token|inviteCode)=[^&]*/g, "")];
+}
+
+async function guardar(it: Item, codigo: string): Promise<{ nuevo: boolean; fotos: number }> {
+  const [plataforma, id, enlace] = normalizar(it);
+  const ahora = new Date().toISOString();
+  const { data: existe } = await supa.from("productos").select("id, veces_visto")
+    .eq("plataforma", plataforma).eq("id_original", id).maybeSingle();
+  let productoId: number, nuevo = false;
+  if (existe) {
+    productoId = existe.id;
+    await supa.from("productos").update({ veces_visto: existe.veces_visto + 1, ultima_vez: ahora }).eq("id", productoId);
+  } else {
+    const n = USFANS_PLATAFORMA[plataforma];
+    const { data, error } = await supa.from("productos").insert({
+      plataforma, id_original: id, enlace,
+      enlace_usfans: n ? `https://usfans.com/product/${n}/${id}?ref=${REF_USFANS}` : null,
+      nombre_original: it.productName, precio_cny: it.cnyPrice, precio_eur: it.euroPrice, peso_g: it.weight,
+      extra: { url_itaobuy: it.productUrl },
+    }).select("id").single();
+    if (error) throw new Error(`Insertar producto ${plataforma}/${id}: ${error.message}`);
+    productoId = data.id; nuevo = true;
+  }
+  const { imgList, ...datos } = it;
+  await supa.from("apariciones").insert({ producto_id: productoId, fuente: `itaobuy_api:${codigo}`, datos });
+  const fotos = (imgList || []).slice(0, MAX_FOTOS).map((url, orden) => ({ producto_id: productoId, tipo: "qc", orden, url_origen: url }));
+  if (fotos.length) {
+    await supa.from("fotos").upsert(fotos, { onConflict: "producto_id,url_origen", ignoreDuplicates: true });
+  }
+  return { nuevo, fotos: fotos.length };
+}
+
+async function vaciarCola(codigo: string, token: string, maxLlamadas: number) {
+  const r = { codigo, llamadas: 0, productos: 0, nuevos: 0, fotos: 0, error: null as string | null };
+  const inicio = Date.now();
+  let vaciasSeguidas = 0;
+  try {
+    // Itaobuy a veces devuelve una lista vacía aunque queden productos: solo paramos tras varias seguidas.
+    while (r.llamadas < maxLlamadas && Date.now() - inicio < LIMITE_MS) {
+      r.llamadas++;
+      const res = await fetch(`https://www.itaobuy.com/api/statistics/itemInfo/syncNewItem?code=${encodeURIComponent(codigo)}`,
+        { headers: { "itb-token": token } });
+      if (!res.ok) throw new Error(`Itaobuy respondió ${res.status}`);
+      const j = await res.json();
+      const items: Item[] = j?.data?.itemList || [];
+      if (!items.length) {
+        if (++vaciasSeguidas >= 4) break; // ahora sí parece vacía
+        await new Promise((ok) => setTimeout(ok, 1500));
+        continue;
+      }
+      vaciasSeguidas = 0;
+      for (const it of items) {
+        const g = await guardar(it, codigo);
+        r.productos++; r.nuevos += g.nuevo ? 1 : 0; r.fotos += g.fotos;
+      }
+      await new Promise((ok) => setTimeout(ok, 300)); // sin agobiar a Itaobuy
+    }
+  } catch (e) {
+    r.error = String(e instanceof Error ? e.message : e);
+  }
+  await supa.from("recolecciones").insert(r);
+  return r;
+}
+
+Deno.serve(async (req) => {
+  if (req.headers.get("x-cron-secret") !== await secreto("cron_secret")) {
+    return new Response("No autorizado", { status: 401 });
+  }
+  const cuerpo = await req.json().catch(() => ({}));
+  const codigos: string[] = cuerpo.codigos || CODIGOS_POR_DEFECTO;
+  const maxLlamadas: number = cuerpo.max_llamadas || 1000;
+  const token = await secreto("itaobuy_token");
+  const resultados = [];
+  for (const c of codigos) resultados.push(await vaciarCola(c, token, maxLlamadas));
+  return new Response(JSON.stringify(resultados), { headers: { "Content-Type": "application/json" } });
+});

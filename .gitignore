@@ -1,0 +1,9 @@
+# Nunca subir claves ni datos
+.env
+*.env
+datos/
+costes.csv
+Muestra calidad fotos/
+github/
+__pycache__/
+.DS_Store

@@ -1,0 +1,33 @@
+# Procesa cada hora las fotos QC pendientes: las comprime (2048 px + miniatura) y las sube a Cloudflare R2.
+# Las claves están en Settings → Secrets and variables → Actions (cifradas, no se ven en el código).
+name: Procesar fotos QC
+
+on:
+  schedule:
+    - cron: "30 * * * *"   # cada hora en el minuto 30 (el recolector de Supabase va en el minuto 7)
+  workflow_dispatch: {}     # botón para lanzarlo a mano
+
+concurrency:
+  group: procesar-fotos
+  cancel-in-progress: false
+
+jobs:
+  fotos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Procesar fotos (máx. 25 min)
+        env:
+          FFMPEG: /usr/bin/ffmpeg
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          ITAOBUY_TOKEN: ${{ secrets.ITAOBUY_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: timeout 25m python3 -I scripts/procesar_fotos.py --max 3000 --hilos 10 || [ $? -eq 124 ]
