@@ -6,9 +6,14 @@
   --usfans: #ff7a00;
   --hoja: #161616;
 }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+  -webkit-user-select: none; user-select: none; }
+/* Como una app: la página no se mueve, no rebota y no hace zoom */
+html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto); overflow: hidden;
+  overscroll-behavior: none; touch-action: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+body { position: fixed; inset: 0; }
+img { -webkit-user-drag: none; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 
 /* Barra superior */
@@ -19,14 +24,14 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .pestana.activa { color: var(--texto); border-bottom: 2px solid var(--texto); }
 #btn-perfil { position: absolute; right: 16px; top: calc(env(safe-area-inset-top) + 8px); font-size: 20px; }
 
-/* Feed vertical */
-#feed { height: 100dvh; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; }
-#feed::-webkit-scrollbar, .carrusel::-webkit-scrollbar { display: none; }
-.tarjeta { position: relative; height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always; overflow: hidden; }
+/* Feed vertical con gestos propios (app.js) */
+#feed { position: fixed; inset: 0; overflow: hidden; touch-action: none; }
+#pista { height: 100%; will-change: transform; }
+.tarjeta { position: relative; height: 100%; overflow: hidden; }
 
-/* Carrusel horizontal: portada → QC */
-.carrusel { display: flex; height: 100%; overflow-x: scroll; scroll-snap-type: x mandatory; }
-.panel { flex: 0 0 100%; height: 100%; scroll-snap-align: start; position: relative; }
+/* Portada → QC (se mueve con transform, no con scroll del navegador) */
+.carrusel { display: flex; height: 100%; will-change: transform; }
+.panel { flex: 0 0 100%; height: 100%; position: relative; }
 .principal { display: flex; align-items: center; justify-content: center; background: #111; }
 .principal .fondo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
   filter: blur(28px) brightness(.45); transform: scale(1.2); }
@@ -39,13 +44,17 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   transition: opacity .15s, transform .35s; transform: scale(.6); }
 .corazon-grande.ver { opacity: .95; transform: scale(1); }
 
-.qc { overflow-y: auto; background: #0b0b0b; padding: calc(env(safe-area-inset-top) + 56px) 12px 140px; }
+.qc { overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; background: #0b0b0b; padding: calc(env(safe-area-inset-top) + 56px) 12px 140px; }
 .qc h3 { margin: 0 0 10px; font-size: 15px; color: var(--suave); }
-.lista-qc img { width: 100%; display: block; border-radius: 10px; margin-bottom: 10px; background: #1a1a1a; }
+.lista-qc img { width: 100%; display: block; border-radius: 10px; margin-bottom: 10px; background: #1a1a1a; cursor: zoom-in; }
 
 /* Acciones a la derecha */
 .acciones { position: absolute; right: 8px; bottom: 170px; z-index: 5; display: flex; flex-direction: column; gap: 18px; }
-.accion { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 52px; }
+.accion { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 52px; touch-action: manipulation; }
+.accion:active .ico, .comprar:active { transform: scale(.88); }
+.accion .ico { transition: transform .12s; }
+.accion.pop .ico { animation: pop .3s ease-out; }
+@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
 .accion .ico { font-size: 28px; line-height: 1; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
 .accion .txt { font-size: 11px; color: var(--suave); }
 .like.activo .ico { color: var(--acento); }
@@ -65,7 +74,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .comprar[disabled] { background: #444; color: #aaa; cursor: default; }
 
 /* Guardados */
-#guardados { height: 100dvh; overflow-y: auto; padding: calc(env(safe-area-inset-top) + 56px) 10px 20px; }
+#guardados { position: fixed; inset: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; padding: calc(env(safe-area-inset-top) + 56px) 10px 20px; }
 #rejilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .mini { position: relative; aspect-ratio: 3/4; background: #1a1a1a; border-radius: 6px; overflow: hidden; }
 .mini img { width: 100%; height: 100%; object-fit: cover; }
@@ -88,7 +97,16 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 /* En ordenador: centrado como un móvil */
 @media (min-width: 700px) {
-  body { display: flex; justify-content: center; }
-  #feed, #guardados { width: 430px; }
+  #feed, #guardados { width: 430px; left: 50%; right: auto; transform: translateX(-50%); }
   #barra, .hoja { width: 430px; left: 50%; transform: translateX(-50%); }
 }
+
+/* Visor de fotos QC a pantalla completa con zoom */
+#visor { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; align-items: center;
+  justify-content: center; touch-action: none; overflow: hidden; }
+#visor[hidden] { display: none; }
+#visor-img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; will-change: transform; }
+#visor-cerrar { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 14px; width: 40px; height: 40px;
+  border-radius: 50%; background: rgba(255,255,255,.15); font-size: 18px; }
+#visor-num { position: absolute; top: calc(env(safe-area-inset-top) + 20px); left: 0; right: 0; text-align: center;
+  font-size: 14px; color: var(--suave); pointer-events: none; }
