@@ -4,7 +4,7 @@ name: Procesar fotos QC
 
 on:
   schedule:
-    - cron: "30 * * * *"   # cada hora en el minuto 30 (el recolector de Supabase va en el minuto 7)
+    - cron: "0,30 * * * *"   # cada 30 minutos (mientras se llena el catálogo)
   workflow_dispatch: {}     # botón para lanzarlo a mano
 
 concurrency:

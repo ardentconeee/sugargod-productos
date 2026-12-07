@@ -1,5 +1,5 @@
 // Recolector de Itaobuy: vacía las colas de productos nuevos y los guarda en la base.
-// Lo lanza el reloj programado de Supabase (pg_cron) cada hora con la cabecera x-cron-secret.
+// Lo lanza el reloj programado de Supabase (pg_cron) con la cabecera x-cron-secret.
 // Las fotos se guardan como "pendientes" (url_grande vacía); otro proceso las comprime y sube a R2.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
@@ -9,6 +9,7 @@ const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_
 const CODIGOS_POR_DEFECTO = ["sugargod-app"];
 const MAX_FOTOS = 4; // decidido el 7 dic 2026: 4 fotos QC por producto
 const LIMITE_BASE_MB = 450; // el plan gratis de Supabase llega a 500 MB
+const LIMITE_PRODUCTOS = 5000; // tope acordado el 7 dic 2026: ~5.000 productos caben con fotos en los 10 GB gratis de R2
 const LIMITE_MS = 110_000; // las funciones de Supabase cortan a los 150 s
 const REF_USFANS = "VWL4MX";
 const USFANS_PLATAFORMA: Record<string, number> = { weidian: 3 }; // resto pendiente de confirmar
@@ -62,13 +63,14 @@ async function guardar(it: Item, codigo: string): Promise<{ nuevo: boolean; foto
   return { nuevo, fotos: fotos.length };
 }
 
-async function vaciarCola(codigo: string, token: string, maxLlamadas: number) {
+async function vaciarCola(codigo: string, token: string, maxLlamadas: number, maxProductos: number) {
   const r = { codigo, llamadas: 0, productos: 0, nuevos: 0, fotos: 0, error: null as string | null };
   const inicio = Date.now();
   let vaciasSeguidas = 0;
   try {
     // Itaobuy a veces devuelve una lista vacía aunque queden productos: solo paramos tras varias seguidas.
-    while (r.llamadas < maxLlamadas && Date.now() - inicio < LIMITE_MS) {
+    // El tope se mira ANTES de pedir: lo que Itaobuy entrega ya no vuelve a salir en la cola.
+    while (r.llamadas < maxLlamadas && r.productos < maxProductos && Date.now() - inicio < LIMITE_MS) {
       r.llamadas++;
       const res = await fetch(`https://www.itaobuy.com/api/statistics/itemInfo/syncNewItem?code=${encodeURIComponent(codigo)}`,
         { headers: { "itb-token": token } });
@@ -107,8 +109,13 @@ Deno.serve(async (req) => {
     await supa.from("recolecciones").insert({ codigo: "freno", error: `FRENO: la base ocupa ${mb} MB (límite ${LIMITE_BASE_MB} MB)` });
     return new Response(JSON.stringify({ freno: true, mb }), { status: 200, headers: { "Content-Type": "application/json" } });
   }
+  const { count } = await supa.from("productos").select("id", { count: "exact", head: true });
+  if ((count ?? 0) >= LIMITE_PRODUCTOS) {
+    await supa.from("recolecciones").insert({ codigo: "freno", error: `FRENO: ya hay ${count} productos (tope ${LIMITE_PRODUCTOS})` });
+    return new Response(JSON.stringify({ freno: true, productos: count }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
   const token = await secreto("itaobuy_token");
   const resultados = [];
-  for (const c of codigos) resultados.push(await vaciarCola(c, token, maxLlamadas));
+  for (const c of codigos) resultados.push(await vaciarCola(c, token, maxLlamadas, LIMITE_PRODUCTOS - (count ?? 0)));
   return new Response(JSON.stringify(resultados), { headers: { "Content-Type": "application/json" } });
 });
