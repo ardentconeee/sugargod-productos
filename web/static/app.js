@@ -81,31 +81,41 @@ function crearTarjeta(p) {
   if (!p.enlace_usfans) { comprar.disabled = true; comprar.textContent = "Enlace USFans pendiente"; }
   pintarReaccion(t, "like", p.like);
   pintarReaccion(t, "guardar", p.guardado);
-  $(".pista", t).hidden = (p.fotos || []).length < 2;
+  // Fotos del feed: las del vendedor (catálogo). Si aún no tiene, la primera QC.
+  p.galeria = (p.catalogo && p.catalogo.length) ? p.catalogo : (p.qc || []).slice(0, 1);
+  p.indice = 0;
+  const puntos = $(".puntos", t);
+  if (p.galeria.length > 1) puntos.innerHTML = p.galeria.map((_, i) => `<i class="${i ? "" : "activo"}"></i>`).join("");
 
   // QC al deslizar a la izquierda
   const carrusel = $(".carrusel", t);
   let qcAbierto = false;
   carrusel.addEventListener("scroll", () => {
     if (!qcAbierto && carrusel.scrollLeft > carrusel.clientWidth / 2) {
-      qcAbierto = true; gesto("abrir_qc", p.id, null, { fotos: (p.fotos || []).length });
+      qcAbierto = true; gesto("abrir_qc", p.id, null, { fotos: (p.qc || []).length });
       const lista = $(".lista-qc", t);
-      if (!lista.childElementCount) for (const f of p.fotos || []) {
+      if (!lista.childElementCount && !(p.qc || []).length) lista.innerHTML = '<p class="vacio">Este producto aún no tiene fotos QC</p>';
+      if (!lista.childElementCount) for (const f of p.qc || []) {
         const img = new Image(); img.loading = "lazy"; img.src = f.grande; img.alt = "Foto QC"; lista.append(img);
       }
     }
   }, { passive: true });
-  $(".ver-qc", t).onclick = () => carrusel.scrollTo({ left: carrusel.clientWidth, behavior: "smooth" });
-
-  // doble toque = like (como TikTok)
-  let ultimoToque = 0;
+  // Un toque = siguiente foto del vendedor · doble toque = like (como TikTok)
+  let esperaToque = null;
   $(".principal", t).addEventListener("click", () => {
-    const ahora = Date.now();
-    if (ahora - ultimoToque < 300) {
+    if (esperaToque) {
+      clearTimeout(esperaToque); esperaToque = null;
       if (!productos.get(p.id).like) alternar(t, "like");
       const c = $(".corazon-grande", t); c.classList.add("ver"); setTimeout(() => c.classList.remove("ver"), 600);
+      return;
     }
-    ultimoToque = ahora;
+    esperaToque = setTimeout(() => {
+      esperaToque = null;
+      if (p.galeria.length < 2) return;
+      p.indice = (p.indice + 1) % p.galeria.length;
+      mostrarFoto(t, p);
+      gesto("siguiente_foto", p.id, null, { foto: p.indice });
+    }, 260);
   });
   $(".like", t).onclick = () => alternar(t, "like");
   $(".guardar", t).onclick = () => alternar(t, "guardar");
@@ -142,9 +152,17 @@ function cargarFotosCerca(tarjeta) {
   let t = tarjeta;
   for (let i = 0; i < 3 && t; i++, t = t.nextElementSibling) {
     const p = productos.get(Number(t.dataset.id));
-    const foto = $(".foto", t);
-    if (p && !foto.src && p.fotos && p.fotos[0]) { foto.src = p.fotos[0].grande; $(".fondo", t).src = p.fotos[0].mini || p.fotos[0].grande; }
+    if (p && !$(".foto", t).src && p.galeria.length) {
+      mostrarFoto(t, p);
+      for (const f of p.galeria.slice(1)) { const i = new Image(); i.src = f.grande; } // precarga para el tap
+    }
   }
+}
+function mostrarFoto(t, p) {
+  const f = p.galeria[p.indice];
+  $(".foto", t).src = f.grande;
+  $(".fondo", t).src = f.mini || f.grande;
+  t.querySelectorAll(".puntos i").forEach((d, i) => d.classList.toggle("activo", i === p.indice));
 }
 
 async function cargarMas() {

@@ -17,7 +17,7 @@ from cargar_productos import supa  # noqa: E402
 
 PUERTO = int(os.environ.get("PORT", "8787"))
 ESTATICOS = os.path.join(AQUI, "static")
-TIPOS_GESTO = {"vista", "pasar_rapido", "abrir_qc", "like", "quitar_like", "guardar", "quitar_guardar",
+TIPOS_GESTO = {"vista", "pasar_rapido", "abrir_qc", "siguiente_foto", "like", "quitar_like", "guardar", "quitar_guardar",
                "compartir", "comprar", "sesion"}
 
 
@@ -95,5 +95,11 @@ class App(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"Maqueta lista en http://localhost:{PUERTO}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PUERTO), App).serve_forever()
+    import socket
+    try:
+        s_ = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s_.connect(("8.8.8.8", 80)); ip = s_.getsockname()[0]; s_.close()
+    except OSError:
+        ip = "IP-del-Mac"
+    print(f"Maqueta lista en http://localhost:{PUERTO}  ·  en el móvil (misma wifi): http://{ip}:{PUERTO}", flush=True)
+    # 0.0.0.0 = también accesible desde el móvil en la misma wifi (las claves nunca salen del Mac)
+    ThreadingHTTPServer(("0.0.0.0", PUERTO), App).serve_forever()
